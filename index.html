@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>校園傳奇：法湜 VS 根號十</title>
+    <style>
+        body { margin: 0; background: #222; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; touch-action: manipulation; overflow: hidden; height: 100vh; }
+        
+        /* 初始選擇介面 */
+        #start-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        .choice-btn { width: 200px; padding: 20px; margin: 10px; font-size: 20px; font-weight: bold; cursor: pointer; border: 2px solid #fff; background: none; color: white; border-radius: 10px; transition: 0.3s; }
+        .choice-btn:hover { background: white; color: black; }
+
+        #game-wrapper { display: none; flex-direction: column; align-items: center; width: 100%; height: 100%; }
+        #header { margin: 5px; text-align: center; }
+        #game-container { position: relative; border: 3px solid #444; background: #eee; width: 95vw; height: 50vh; }
+        canvas { display: block; background: #fff; width: 100%; height: 100%; }
+        
+        /* UI 介面 */
+        .stats-container { display: flex; justify-content: space-between; width: 95vw; padding: 5px; box-sizing: border-box; }
+        .hp-box { width: 45%; }
+        .hp-bar { width: 100%; height: 12px; background: #444; border-radius: 6px; overflow: hidden; }
+        .hp-fill { height: 100%; transition: width 0.1s; }
+        #p1-hp-fill { background: #2ecc71; }
+        #p2-hp-fill { background: #e74c3c; }
+        .ammo-dots { display: flex; gap: 4px; margin-top: 3px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #999; }
+        .dot.active { background: #f1c40f; }
+
+        /* 手機專用虛擬搖桿 */
+        #mobile-controls { display: none; width: 100%; flex: 1; justify-content: space-between; align-items: center; padding: 0 20px; box-sizing: border-box; background: #333; }
+        .joystick-zone { display: grid; grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(2, 70px); gap: 10px; }
+        .btn { width: 70px; height: 70px; background: rgba(255,255,255,0.1); border: 2px solid #666; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; -webkit-user-select: none; }
+        .btn:active { background: rgba(255,255,255,0.4); }
+        .attack-btn { width: 100px; height: 100px; border-radius: 50%; background: rgba(231, 76, 60, 0.8); border: 3px solid #fff; font-size: 20px; }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1>請選擇裝置模式</h1>
+        <button class="choice-btn" onclick="startGame('pc')">💻 電腦模式</button>
+        <button class="choice-btn" onclick="startGame('mobile')">📱 手機模式</button>
+        <p style="color: #888;">(電腦: WASD+空白鍵 | 手機: 虛擬按鍵)</p>
+    </div>
+
+    <div id="game-wrapper">
+        <div id="header"><h3>法湜 VS 根號十</h3></div>
+
+        <div class="stats-container">
+            <div class="hp-box">
+                <div style="font-size: 14px;">法湜</div>
+                <div class="hp-bar"><div id="p1-hp-fill" class="hp-fill" style="width: 100%;"></div></div>
+                <div class="ammo-dots" id="p1-ammo"></div>
+            </div>
+            <div class="hp-box" style="text-align: right;">
+                <div style="font-size: 14px;">根號十 (AI)</div>
+                <div class="hp-bar"><div id="p2-hp-fill" class="hp-fill" style="width: 100%;"></div></div>
+                <div class="ammo-dots" id="p2-ammo" style="justify-content: flex-end;"></div>
+            </div>
+        </div>
+
+        <div id="game-container">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+
+        <div id="mobile-controls">
+            <div class="joystick-zone">
+                <div class="btn" style="grid-column: 2;" onmousedown="setKey('KeyW',true)" onmouseup="setKey('KeyW',false)" ontouchstart="setKey('KeyW',true)" ontouchend="setKey('KeyW',false)">↑</div>
+                <div class="btn" style="grid-row: 2; grid-column: 1;" onmousedown="setKey('KeyA',true)" onmouseup="setKey('KeyA',false)" ontouchstart="setKey('KeyA',true)" ontouchend="setKey('KeyA',false)">←</div>
+                <div class="btn" style="grid-row: 2; grid-column: 2;" onmousedown="setKey('KeyS',true)" onmouseup="setKey('KeyS',false)" ontouchstart="setKey('KeyS',true)" ontouchend="setKey('KeyS',false)">↓</div>
+                <div class="btn" style="grid-row: 2; grid-column: 3;" onmousedown="setKey('KeyD',true)" onmouseup="setKey('KeyD',false)" ontouchstart="setKey('KeyD',true)" ontouchend="setKey('KeyD',false)">→</div>
+            </div>
+            <div class="btn attack-btn" onmousedown="setKey('Space',true)" onmouseup="setKey('Space',false)" ontouchstart="setKey('Space',true)" ontouchend="setKey('Space',false)">發射</div>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const startScreen = document.getElementById('start-screen');
+    const gameWrapper = document.getElementById('game-wrapper');
+    const mobileControls = document.getElementById('mobile-controls');
+
+    // 遊戲參數
+    const MAX_HP = 500;
+    const DAMAGE = 10;
+    const MAX_AMMO = 3;
+    const REGEN_TIME = 600;
+    const keys = {};
+
+    let p1, p2, bullets, isGameRunning = false;
+
+    function initGame() {
+        canvas.width = 800;
+        canvas.height = 400;
+        p1 = { x: 100, y: 175, hp: MAX_HP, ammo: MAX_AMMO, lastRegen: 0, color: '#2ecc71', name: '法湜' };
+        p2 = { x: 650, y: 175, hp: MAX_HP, ammo: MAX_AMMO, lastRegen: 0, color: '#34495e', name: '根號十' };
+        bullets = [];
+    }
+
+    function startGame(mode) {
+        startScreen.style.display = 'none';
+        gameWrapper.style.display = 'flex';
+        if (mode === 'mobile') {
+            mobileControls.style.display = 'flex';
+        }
+        initGame();
+        isGameRunning = true;
+        update();
+    }
+
+    // 輸入控制
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    function setKey(code, val) { keys[code] = val; }
+
+    function shoot(owner, type) {
+        if (owner.ammo > 0) {
+            owner.ammo--;
+            owner.lastRegen = Date.now();
+            bullets.push({
+                x: owner.x + (type === 'p1' ? 40 : -25),
+                y: owner.y + 15,
+                vx: type === 'p1' ? 8 : -8,
+                type: type,
+                color: type === 'p1' ? '#27ae60' : '#fff',
+                label: type === 'p1' ? '國文講義' : '板塊'
+            });
+        }
+    }
+
+    function update() {
+        if (!isGameRunning) return;
+        const now = Date.now();
+
+        // P1 真人控制
+        if (keys['KeyW'] && p1.y > 0) p1.y -= 6;
+        if (keys['KeyS'] && p1.y < canvas.height - 50) p1.y += 6;
+        if (keys['KeyA'] && p1.x > 0) p1.x -= 6;
+        if (keys['KeyD'] && p1.x < canvas.width/2 - 40) p1.x += 6;
+        if (keys['Space']) {
+            if (!p1.isShooting) { shoot(p1, 'p1'); p1.isShooting = true; }
+        } else { p1.isShooting = false; }
+
+        // P2 AI控制 (追蹤玩家垂直位置)
+        if (p2.y < p1.y) p2.y += 2.5;
+        if (p2.y > p1.y) p2.y -= 2.5;
+        if (Math.abs(p2.y - p1.y) < 30 && Math.random() < 0.04) {
+            shoot(p2, 'p2');
+        }
+
+        // 彈藥回復
+        [p1, p2].forEach(p => {
+            if (p.ammo < MAX_AMMO && now - p.lastRegen > REGEN_TIME) {
+                p.ammo++;
+                p.lastRegen = now;
+            }
+        });
+
+        // 子彈邏輯
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            b.x += b.vx;
+
+            // 碰撞檢測
+            if (b.type === 'p2' && b.x < p1.x + 40 && b.x > p1.x && b.y > p1.y && b.y < p1.y + 50) {
+                p1.hp -= DAMAGE; bullets.splice(i, 1);
+            } else if (b.type === 'p1' && b.x > p2.x && b.x < p2.x + 40 && b.y > p2.y && b.y < p2.y + 50) {
+                p2.hp -= DAMAGE; bullets.splice(i, 1);
+            } else if (b.x < 0 || b.x > canvas.width) {
+                bullets.splice(i, 1);
+            }
+        }
+
+        if (p1.hp <= 0 || p2.hp <= 0) {
+            isGameRunning = false;
+            alert(p1.hp <= 0 ? "根號十獲勝！請起立站五昏鐘！" : "法湜獲勝！上輩子欠的還完了！");
+            location.reload();
+        }
+
+        draw();
+        updateUI();
+        requestAnimationFrame(update);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // 分隔線
+        ctx.strokeStyle = "#ddd";
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,400); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 畫角色
+        ctx.fillStyle = p1.color; ctx.fillRect(p1.x, p1.y, 40, 50);
+        ctx.fillStyle = p2.color; ctx.fillRect(p2.x, p2.y, 40, 50);
+        
+        ctx.fillStyle = "#000"; ctx.font = "bold 14px Arial";
+        ctx.fillText("法湜", p1.x, p1.y - 10);
+        ctx.fillText("根號十", p2.x, p2.y - 10);
+
+        // 畫子彈
+        bullets.forEach(b => {
+            ctx.fillStyle = b.color;
+            ctx.fillRect(b.x, b.y, 30, 18);
+            ctx.strokeStyle = "#333"; ctx.strokeRect(b.x, b.y, 30, 18);
+            ctx.fillStyle = "#000"; ctx.font = "10px Arial";
+            ctx.fillText(b.label, b.x + 2, b.y + 13);
+        });
+    }
+
+    function updateUI() {
+        document.getElementById('p1-hp-fill').style.width = (p1.hp / MAX_HP * 100) + '%';
+        document.getElementById('p2-hp-fill').style.width = (p2.hp / MAX_HP * 100) + '%';
+        
+        [ {p:p1, id:'p1-ammo'}, {p:p2, id:'p2-ammo'} ].forEach(item => {
+            const box = document.getElementById(item.id);
+            box.innerHTML = '';
+            for(let i=0; i<MAX_AMMO; i++) {
+                const dot = document.createElement('div');
+                dot.className = 'dot' + (i < item.p.ammo ? ' active' : '');
+                box.appendChild(dot);
+            }
+        });
+    }
+</script>
+</body>
+</html>
